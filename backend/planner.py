@@ -57,6 +57,7 @@ class PlanState:
         self.results = {}          # scenario -> 该环节的最终正文
         self.gathering = not destination or not days
         self.finished = False      # 全部环节已汇总完成
+        self.step_done = False     # 当前环节是否已产生实质结果（调用了工具）
 
 
 PLANS = {}   # session_id -> PlanState
@@ -119,8 +120,11 @@ def _run_task(plan, messages):
 
     yield {"type": "plan_step", "step": step, "total": total, "label": label, "task": scenario}
 
+    plan.step_done = False
     parts = []
     for ev in stream_agent_tool_loop(_task_system_prompt(scenario, plan), tool_schema_for(scenario), messages):
+        if ev["type"] == "tool":
+            plan.step_done = True   # 调用了真实工具 → 本步产生了实质结果
         if ev["type"] == "text":
             parts.append(ev["text"])
         yield ev
@@ -159,8 +163,12 @@ def _synthesize(plan, messages):
             yield {"type": "text", "text": chunk.choices[0].delta.content}
 
 
-def _advance(plan, messages):
-    """进入下一项；景点按天推进；全部完成则汇总。"""
+def _advance(plan, messages, force=False):
+    """进入下一项；景点按天推进；全部完成则汇总。force=True 跳过「未完成」检查。"""
+    # 当前步未真正完成（agent 仍在追问缺失信息，如交通的出发地）：不推进，重跑本步
+    if not force and not plan.step_done:
+        yield from _run_task(plan, messages)
+        return
     cur = plan.tasks[plan.index]
     if cur == "recommend_attractions" and plan.days > 1 and plan.attraction_day < plan.days - 1:
         # 景点环节：一天一天安排，未到最后一天则继续下一天
@@ -223,7 +231,7 @@ def stream_plan_gather(plan, messages, memory=""):
 
 
 def stream_plan_turn(plan, action, messages, memory=""):
-    """执行阶段：据意图推进（accept）或停留当前环节重跑（followup / modify）。"""
+    """执行阶段：据意图推进（accept/skip）或停留当前环节重跑（followup / modify）。"""
     if memory:
         plan.memory = memory
     if action == "modify":
@@ -231,6 +239,10 @@ def stream_plan_turn(plan, action, messages, memory=""):
         yield from _run_task(plan, messages)
     elif action == "followup":
         yield from _run_task(plan, messages)
+    elif action == "skip":
+        # 跳过当前环节：丢弃其（未完成的）结果，直接推进下一项
+        plan.results.pop(plan.tasks[plan.index], None)
+        yield from _advance(plan, messages, force=True)
     else:  # accept
         yield from _advance(plan, messages)
 

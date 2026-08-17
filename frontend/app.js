@@ -81,6 +81,7 @@
   let planActive = false;      // 是否处于「逐项规划」一问一答流程
   let planStep = 0;            // 当前环节序号
   let planTotal = 0;           // 环节总数
+  let planTask = "";           // 当前环节场景 key（交通环节切换快捷按钮用）
   let profileUsername = null;  // 当前用户资料里的用户名
   let switchingMode = false;   // 登录/注册切换中（防连点）
   let pendingRecovery = false; // 从重置链接返回，等待设置新密码
@@ -286,6 +287,14 @@
   function setPlanMode(on) {
     composerWrapEl.classList.toggle("planning", on);
     if (!on) planCustomEl.classList.remove("open");
+  }
+
+  // 交通环节常因缺出发地/日期无法完成：快捷按钮换成「下一步/补充」
+  function updatePlanButtons() {
+    const isTransport = planTask === "plan_transport";
+    planOkEl.textContent = isTransport ? "下一步" : "可以";
+    planNoEl.style.display = isTransport ? "none" : "";
+    planOtherEl.textContent = isTransport ? "补充" : "其他";
   }
 
   function openPlanCustom() {
@@ -807,12 +816,13 @@
         planActive = true;
         planStep = data.step || 0;
         planTotal = data.total || 0;
+        planTask = data.task || "";
+        updatePlanButtons();
         addChip(ctx.chips, "agent", "📋 步骤 " + data.step + "/" + data.total + " · " + (data.label || ""));
         break;
       }
       case "plan_done": {
         planActive = false;
-        addChip(ctx.chips, "supervisor", "✅ 行程汇总完成");
         break;
       }
       case "agent": {
@@ -894,6 +904,8 @@
     planActive = false;
     planStep = 0;
     planTotal = 0;
+    planTask = "";
+    updatePlanButtons();
     inputEl.placeholder = DEFAULT_PLACEHOLDER;
 
     // 立即清空输入框，避免消息已上屏但输入框还残留文本
@@ -1015,7 +1027,7 @@
   // 逐项规划：可以 / 不可以 / 其他
   planOkEl.addEventListener("click", () => {
     if (isSending) return;
-    inputEl.value = "可以";
+    inputEl.value = (planTask === "plan_transport") ? "下一步" : "可以";
     send();
   });
   planNoEl.addEventListener("click", () => {

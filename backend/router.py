@@ -56,12 +56,13 @@ PLAN_INTENT_TOOL = {
             "properties": {
                 "intent": {
                     "type": "string",
-                    "enum": ["accept", "followup", "modify", "abandon"],
+                    "enum": ["accept", "followup", "modify", "abandon", "skip"],
                     "description": (
                         "accept=认可当前环节/要求继续下一步；"
                         "followup=对当前环节的内容追问；"
                         "modify=要求修改当前环节的条件；"
-                        "abandon=提出与当前逐项规划无关的全新需求"
+                        "abandon=提出与当前逐项规划无关的全新需求；"
+                        "skip=要求跳过当前环节、直接进入下一步"
                     ),
                 },
             },
@@ -74,6 +75,7 @@ PLAN_INTENT_TOOL = {
 _ACCEPT_WORDS = ["可以", "行", "好", "继续", "下一", "ok", "嗯", "对", "是的", "同意", "接着", "没问题", "就这样", "收到", "搞定"]
 _FOLLOWUP_WORDS = ["吗", "呢", "？", "?", "多少", "几点", "为什么", "哪", "远不", "近不", "方便", "附近", "有没有"]
 _MODIFY_WORDS = ["换", "改", "调整", "便宜", "贵", "不要", "重新", "另外", "别的", "其他", "预算", "价格", "离", "想住", "想要"]
+_SKIP_WORDS = ["下一步", "跳过", "不用了", "略过", "算了", "不需要"]
 
 
 def _latest_user(messages):
@@ -175,6 +177,8 @@ def _keyword_plan_intent(text: str):
         return "followup"
     if any(w in t for w in _MODIFY_WORDS):
         return "modify"
+    if any(w in t for w in _SKIP_WORDS):
+        return "skip"
     if any(w in t for w in _ACCEPT_WORDS):
         return "accept"
     # 默认：短消息视为接受（「可以/继续」类），较长消息视为脱离规划的新需求
@@ -195,7 +199,8 @@ def parse_plan_intent(messages, current_label="", destination=""):
         "accept（认可/同意当前环节或要求继续下一步，如「可以」「行」「继续」「好的」「OK」）；"
         "followup（对当前环节的内容提出追问，如「这家酒店离地铁近吗」）；"
         "modify（要求修改当前环节的条件，如「换一家便宜的」「改成3天」「预算2000」）；"
-        "abandon（提出一个与当前逐项规划无关的全新需求，如「帮我规划上海3天行程」「推荐杭州的酒店」）。"
+        "abandon（提出一个与当前逐项规划无关的全新需求，如「帮我规划上海3天行程」「推荐杭州的酒店」）；"
+        "skip（要求跳过当前环节、直接进入下一步，如「下一步」「跳过」「不用了」）。"
         "必须调用 parse_plan_intent 工具。"
     )
     msgs = [{"role": "system", "content": sys}] + [dict(m) for m in messages[-8:]]
@@ -213,7 +218,7 @@ def parse_plan_intent(messages, current_label="", destination=""):
         msg = resp.choices[0].message
         if msg.tool_calls:
             intent = json.loads(msg.tool_calls[0].function.arguments).get("intent")
-            if intent in ("accept", "followup", "modify", "abandon"):
+            if intent in ("accept", "followup", "modify", "abandon", "skip"):
                 return intent
     except Exception:
         pass
