@@ -14,6 +14,41 @@ from backend.tools.travel_tools import TOOL_FUNCTIONS
 # 流式「响应体」读取阶段的异常会以原始 httpx 异常直接抛出，这里统一兜底重试。
 _RETRYABLE_STREAM_ERRORS = (httpx.RequestError, APIConnectionError)
 
+# 工具结果归一化：剥离照片/链接等大字段，截断超长列表与字符串，避免回灌 token 爆炸
+_PHOTO_KEYS = {"photo", "photos", "image", "images", "icon", "logo", "cover",
+               "thumbnail", "pic", "pics", "url", "link", "avatar"}
+_MAX_LIST = 8
+_MAX_STR = 200
+_MAX_DEPTH = 5
+
+
+def _is_url(s):
+    return isinstance(s, str) and s.startswith(("http://", "https://", "data:"))
+
+
+def _normalize_tool_result(name, result):
+    """只保留关键字段：剥离照片/链接、截断超长列表与字符串、限制嵌套深度。"""
+
+    def walk(v, depth=0):
+        if depth > _MAX_DEPTH:
+            return None
+        if isinstance(v, str):
+            return v if len(v) <= _MAX_STR else v[:_MAX_STR] + "…"
+        if isinstance(v, list):
+            return [x for x in (walk(item, depth + 1) for item in v[:_MAX_LIST]) if x is not None]
+        if isinstance(v, dict):
+            out = {}
+            for k, val in v.items():
+                if k in _PHOTO_KEYS or _is_url(val):
+                    continue
+                nv = walk(val, depth + 1)
+                if nv is not None:
+                    out[k] = nv
+            return out
+        return v
+
+    return walk(result)
+
 
 def iter_stream_retry(messages, tools=None, retries=2, thinking_text="进入深度思考中🤔"):
     """带重试的流式补全生成器，产出事件 dict。
@@ -52,15 +87,17 @@ def friendly_error(exc):
     return str(exc)
 
 
-def stream_agent_tool_loop(system_prompt, tools, messages):
+def stream_agent_tool_loop(system_prompt, tools, messages, max_steps=6):
     """流式跑单个 agent 的工具循环，产出事件 dict：{"type":"text"|"tool"}。
 
     关键：回填 assistant 消息时保留 reasoning_content（DeepSeek 思考模式要求，
-    否则多轮工具调用会 400）。
+    否则多轮工具调用会 400）。max_steps 限制工具循环最大轮数，避免无限增长。
     """
     local = [dict(m) for m in messages]
+    steps = 0
 
-    while True:
+    while steps < max_steps:
+        steps += 1
         content_parts = []
         reasoning_parts = []
         tool_calls = {}  # index -> {id, name, arguments}
@@ -125,7 +162,7 @@ def stream_agent_tool_loop(system_prompt, tools, messages):
             tool_msgs.append({
                 "role": "tool",
                 "tool_call_id": e["id"],
-                "content": json.dumps(result, ensure_ascii=False),
+                "content": json.dumps(_normalize_tool_result(name, result), ensure_ascii=False),
             })
         local.extend(tool_msgs)
 
