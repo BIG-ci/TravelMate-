@@ -85,26 +85,6 @@ def _extract_trip_info(messages):
     return "", 0
 
 
-def _latest_user(messages):
-    for m in reversed(messages):
-        if m.get("role") == "user":
-            return (m.get("content") or "").strip()
-    return ""
-
-
-def _compact_context(plan, messages):
-    """精简上下文：只注入前序环节摘要 + 当前用户意图，不注入完整对话历史。"""
-    parts = []
-    if plan.results:
-        prior = "\n".join(
-            f"【{SCENARIOS[sc]['label']}】{txt[:200]}"
-            for sc, txt in plan.results.items()
-        )
-        parts.append(f"前序环节已确认（摘要）：\n{prior}")
-    parts.append(f"用户本轮：{_latest_user(messages)}")
-    return "\n".join(parts)
-
-
 def _task_system_prompt(scenario, plan):
     """为某环节构造带「当前第几步」上下文的 system prompt。"""
     base = SCENARIOS[scenario]["system_prompt"]
@@ -140,8 +120,7 @@ def _run_task(plan, messages):
     yield {"type": "plan_step", "step": step, "total": total, "label": label, "task": scenario}
 
     parts = []
-    compact = [{"role": "user", "content": _compact_context(plan, messages)}]
-    for ev in stream_agent_tool_loop(_task_system_prompt(scenario, plan), tool_schema_for(scenario), compact):
+    for ev in stream_agent_tool_loop(_task_system_prompt(scenario, plan), tool_schema_for(scenario), messages):
         if ev["type"] == "text":
             parts.append(ev["text"])
         yield ev
