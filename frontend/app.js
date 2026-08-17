@@ -828,17 +828,15 @@
         break;
       }
       case "thinking": {
-        // 读取中断、后端正在整段重试：把转圈文案换成「深度思考」，友好提示
+        // 读取中断、后端正在整段重试：清空已显示文本并换文案，重试会从头重发
         const msg = data.text || "进入深度思考中🤔";
-        if (ctx.thinking) {
-          ctx.thinking.innerHTML = '<span class="spinner"></span> ' + msg;
-        } else {
-          const t = document.createElement("span");
-          t.className = "thinking";
-          t.innerHTML = '<span class="spinner"></span> ' + msg;
-          ctx.bubble.appendChild(t);
-          ctx.thinking = t;
-        }
+        ctx.text = "";
+        ctx.bubble.innerHTML = "";
+        const t = document.createElement("span");
+        t.className = "thinking";
+        t.innerHTML = '<span class="spinner"></span> ' + msg;
+        ctx.bubble.appendChild(t);
+        ctx.thinking = t;
         scrollToBottom();
         break;
       }

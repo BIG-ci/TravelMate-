@@ -22,8 +22,8 @@ def iter_stream_retry(messages, tools=None, retries=2, thinking_text="进入深�
     - {"type": "chunk", "chunk": <chunk>}：原始 completion chunk
     - {"type": "thinking", "text": "…"}：读取响应体中途被远端断开，正在整段重试
 
-    只有完整拿到一条流后才开始产出 chunk，避免半截文本 / 半截 tool_calls 上屏；
-    重试期间不产出任何 chunk，故不会出现重复文字。
+    边收边吐实现真正的流式输出；中途断连则发 thinking 事件并整段重试。
+    重试会从头重发，调用方需在收到 thinking 时清空已累积内容以避免重复。
     """
     for attempt in range(retries + 1):
         try:
@@ -34,8 +34,7 @@ def iter_stream_retry(messages, tools=None, retries=2, thinking_text="进入深�
                 stream=True,
                 max_tokens=MAX_TOKENS,
             )
-            chunks = list(stream)  # 完整读完；中途异常会抛出、list 不会返回
-            for chunk in chunks:
+            for chunk in stream:  # 边收边吐，实现真正的流式；中途异常则整段重试
                 yield {"type": "chunk", "chunk": chunk}
             return
         except _RETRYABLE_STREAM_ERRORS as e:  # noqa: BLE001 —— 网络抖动整段重试
@@ -67,6 +66,10 @@ def stream_agent_tool_loop(system_prompt, tools, messages):
 
         for ev in iter_stream_retry([{"role": "system", "content": system_prompt}] + local, tools):
             if ev["type"] == "thinking":
+                # 整段重试会从头重发：清空本轮累积，避免与重试内容重复
+                content_parts = []
+                reasoning_parts = []
+                tool_calls = {}
                 yield ev
                 continue
             chunk = ev["chunk"]
