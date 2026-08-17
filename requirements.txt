@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+openai
+python-dotenv
+fastmcp
+httpx
+aiofiles
+pytz
+pydantic-settings
+chromadb
+langsmith

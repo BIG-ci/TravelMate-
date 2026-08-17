@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智旅</title>
+<link rel="icon" type="image/png" href="/frontend/favicon.png">
+<link rel="stylesheet" href="/frontend/style.css?v=2">
+<script src="/frontend/supabase.min.js"></script>
+</head>
+<body>
+  <!-- 初始化加载遮罩：判断登录态前挡住页面，避免登录页/聊天页闪现 -->
+  <div class="app-loading" id="app-loading">
+    <span class="spinner"></span>
+  </div>
+
+  <!-- 登录/注册浮层：未登录时盖住聊天区 -->
+  <div class="auth-overlay hidden" id="auth-overlay">
+    <div class="auth-card">
+      <img class="auth-logo" src="/frontend/logo.png" alt="智旅">
+      <h2 class="auth-title">智旅</h2>
+
+      <!-- 登录 / 注册 -->
+      <form id="auth-form" autocomplete="off">
+        <input id="auth-email" type="email" placeholder="邮箱" required>
+        <input id="auth-password" type="password" placeholder="密码（至少 6 位）" minlength="6" required>
+        <div class="auth-signup-fields hidden" id="auth-signup-fields">
+          <input id="auth-username" type="text" placeholder="用户名" autocomplete="off">
+          <div class="auth-gender" role="radiogroup" aria-label="性别">
+            <span class="auth-gender-label">性别</span>
+            <label class="gender-option"><input type="radio" name="gender" value="男" checked><span>男</span></label>
+            <label class="gender-option"><input type="radio" name="gender" value="女"><span>女</span></label>
+          </div>
+        </div>
+        <p class="auth-error" id="auth-error"></p>
+        <button type="submit" class="auth-submit" id="auth-submit">登录</button>
+      </form>
+
+      <!-- 忘记密码 -->
+      <form id="forgot-form" class="hidden" autocomplete="off">
+        <p class="auth-sub">输入注册邮箱，我们将发送一封包含重置链接的邮件</p>
+        <input id="forgot-email" type="email" placeholder="邮箱" required>
+        <p class="auth-error" id="forgot-error"></p>
+        <button type="submit" class="auth-submit" id="forgot-submit">发送重置邮件</button>
+        <p class="auth-toggle"><a href="#" id="forgot-back">返回登录</a></p>
+      </form>
+
+      <!-- 重置密码（从邮件链接进入） -->
+      <form id="reset-form" class="hidden" autocomplete="off">
+        <p class="auth-sub">链接已通过验证，请设置新密码</p>
+        <input id="reset-password" type="password" placeholder="新密码（至少 6 位）" minlength="6" required>
+        <input id="reset-confirm" type="password" placeholder="确认新密码" minlength="6" required>
+        <p class="auth-error" id="reset-error"></p>
+        <button type="submit" class="auth-submit" id="reset-submit">更新密码</button>
+      </form>
+
+      <div class="auth-divider" id="auth-divider"><span>或</span></div>
+      <button type="button" class="auth-github" id="auth-github">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+        <span>使用 GitHub 登录</span>
+      </button>
+
+      <p class="auth-toggle" id="auth-toggle">
+        <span id="auth-mode-hint">还没有账号？</span><a href="#" id="auth-mode-link">注册</a>
+        <span class="auth-toggle-sep">·</span>
+        <a href="#" id="auth-forgot-link">忘记密码？</a>
+      </p>
+    </div>
+  </div>
+
+  <!-- 交互背景（登录后聊天区） -->
+  <div class="bg-layers" id="bg-layers"></div>
+  <div class="bg-overlay"></div>
+
+  <div class="app">
+    <aside class="sidebar">
+      <header class="sidebar-head">
+        <div class="brand">
+          <img class="logo-img" src="/frontend/logo.png" alt="智旅">
+          <h1 class="logo">智旅</h1>
+        </div>
+        <p class="sub">AI 旅行规划助手</p>
+      </header>
+      <button class="btn new-session" id="new-session">＋ 新建会话</button>
+      <div class="session-list" id="session-list"></div>
+      <div class="sidebar-foot">
+        <span class="sidebar-user" id="sidebar-user"></span>
+        <button class="btn logout" id="logout" title="退出登录">退出登录</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="chat" id="chat"></div>
+      </div>
+      <div class="composer-wrap" id="composer-wrap">
+        <button class="scroll-bottom" id="scroll-bottom" title="回到最下方" aria-label="回到最下方">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <footer class="composer">
+          <textarea id="input" rows="1" placeholder="请输入内容"></textarea>
+          <button id="send" title="发送" aria-label="发送">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+        </footer>
+        <div class="plan-bar" id="plan-bar">
+          <div class="plan-actions">
+            <button type="button" class="plan-btn ok" id="plan-ok">可以</button>
+            <button type="button" class="plan-btn" id="plan-no">换一批</button>
+            <button type="button" class="plan-btn" id="plan-other">其他</button>
+          </div>
+          <div class="plan-custom" id="plan-custom">
+            <textarea id="plan-input" rows="1" placeholder="说说你的要求（如：价格低一点、离地铁近一点）…"></textarea>
+            <button type="button" id="plan-send" title="发送" aria-label="发送">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 对话历史悬浮条：左侧悬浮，hover 展开，点击跳回历史对话 -->
+  <div class="history-rail" id="history-rail">
+    <button type="button" class="history-tab" id="history-tab" title="对话历史">历史</button>
+    <div class="history-panel" id="history-panel">
+      <div class="history-head">对话历史</div>
+      <div class="history-list" id="history-list"></div>
+    </div>
+  </div>
+  <div class="history-tip hidden" id="history-tip"><div class="tip-body"></div></div>
+
+  <!-- 图片放大查看 -->
+  <div class="lightbox hidden" id="lightbox">
+    <button class="lightbox-close" id="lightbox-close" aria-label="关闭">×</button>
+    <img id="lightbox-img" alt="放大图片">
+  </div>
+
+  <script src="/frontend/app.js?v=2"></script>
+</body>
+</html>
